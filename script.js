@@ -264,8 +264,8 @@ async function submitToAppsScript(payload) {
       frame.addEventListener("error", onError);
 
       // A native form navigation is used deliberately. Unlike an opaque
-      // no-cors fetch, its load event occurs only after Apps Script has handled
-      // the POST and completed its response navigation/redirect.
+      // cross-origin fetch, its load event occurs only after Apps Script has
+      // handled the POST and completed its response navigation/redirect.
       transportForm.submit();
     });
   } finally {

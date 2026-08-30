@@ -14,16 +14,30 @@ class TestElement {
     this.attributes = new Map();
     this.listeners = new Map();
     this.focused = false;
+    this.children = [];
+    this.parentNode = null;
+    this.contentDocument = options.contentDocument;
+    this.tagName = options.tagName;
+    this.onSubmit = options.onSubmit;
   }
 
-  addEventListener(type, handler) {
+  addEventListener(type, handler, options = {}) {
     if (!this.listeners.has(type)) this.listeners.set(type, []);
-    this.listeners.get(type).push(handler);
+    this.listeners.get(type).push({ handler, once: Boolean(options.once) });
+  }
+
+  removeEventListener(type, handler) {
+    const listeners = this.listeners.get(type) || [];
+    this.listeners.set(type, listeners.filter((listener) => listener.handler !== handler));
   }
 
   async emit(type) {
     const event = { preventDefault() {} };
-    await Promise.all((this.listeners.get(type) || []).map((handler) => handler(event)));
+    const listeners = [...(this.listeners.get(type) || [])];
+    listeners.forEach((listener) => {
+      if (listener.once) this.removeEventListener(type, listener.handler);
+    });
+    await Promise.all(listeners.map((listener) => listener.handler(event)));
   }
 
   setAttribute(name, value) {
@@ -46,9 +60,25 @@ class TestElement {
   focus() {
     this.focused = true;
   }
+
+  appendChild(child) {
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
+    this.parentNode = null;
+  }
+
+  submit() {
+    this.onSubmit?.(this);
+  }
 }
 
-function createApp(fetchImplementation) {
+function createApp(transportBehavior = () => {}) {
   const ids = [
     "language-screen", "vote-screen", "success-screen", "vote-form", "submit-button",
     "form-status", "change-language", "first-name", "surname", "phone", "vote",
@@ -60,10 +90,35 @@ function createApp(fetchImplementation) {
   const elements = Object.fromEntries(ids.map((id) => [id, new TestElement(id)]));
   const englishButton = new TestElement("english-button", { dataset: { language: "en" } });
   const afrikaansButton = new TestElement("afrikaans-button", { dataset: { language: "af" } });
+  const body = new TestElement("body", { tagName: "BODY" });
+
+  function createElement(tagName) {
+    const normalizedTag = tagName.toUpperCase();
+    if (normalizedTag === "IFRAME") {
+      return new TestElement("dynamic-frame", {
+        tagName: normalizedTag,
+        contentDocument: { readyState: "complete" }
+      });
+    }
+    if (normalizedTag === "FORM") {
+      return new TestElement("dynamic-form", {
+        tagName: normalizedTag,
+        onSubmit(transportForm) {
+          const frame = body.children.find(
+            (child) => child.tagName === "IFRAME" && child.name === transportForm.target
+          );
+          transportBehavior({ form: transportForm, frame });
+        }
+      });
+    }
+    return new TestElement("dynamic-input", { tagName: normalizedTag });
+  }
 
   const document = {
     title: "",
     documentElement: { lang: "en" },
+    body,
+    createElement,
     querySelector(selector) {
       if (selector === '[data-language="en"]') return englishButton;
       if (!selector.startsWith("#")) throw new Error(`Unexpected selector: ${selector}`);
@@ -78,22 +133,23 @@ function createApp(fetchImplementation) {
   const source = fs.readFileSync(path.join(__dirname, "..", "script.js"), "utf8");
   vm.runInNewContext(source, {
     document,
-    fetch: fetchImplementation,
     URLSearchParams,
-    AbortController,
     window: { setTimeout, clearTimeout }
   });
 
-  return { elements, englishButton, afrikaansButton };
+  return { elements, englishButton, afrikaansButton, body };
+}
+
+function submittedFields(form) {
+  return Object.fromEntries(form.children.map((input) => [input.name, input.value]));
 }
 
 async function run() {
   let calls = [];
-  let releaseRequest;
-  const pendingRequest = new Promise((resolve) => { releaseRequest = resolve; });
-  const app = createApp((url, options) => {
-    calls.push({ url, options });
-    return pendingRequest;
+  let releaseResponse;
+  const app = createApp(({ form, frame }) => {
+    calls.push({ form, frame, fields: submittedFields(form) });
+    releaseResponse = () => frame.emit("load");
   });
 
   await app.englishButton.emit("click");
@@ -116,18 +172,27 @@ async function run() {
   await Promise.resolve();
   assert.equal(calls.length, 1, "Double click creates only one request");
   assert.equal(app.elements["submit-button"].disabled, true, "Submit is disabled during request");
-  assert.equal(calls[0].options.body.get("firstName"), "Ada", "First name is trimmed");
-  assert.equal(calls[0].options.body.get("surname"), "Smith", "Surname is trimmed");
-  assert.equal(calls[0].options.body.get("phone"), "082 555 0123", "Phone is trimmed");
-  assert.equal(calls[0].options.body.get("language"), "ENGLISH", "English is standardized");
-  assert.equal(calls[0].options.body.get("vote"), "YES", "Yes is standardized");
-  releaseRequest();
+  assert.equal(app.elements["success-screen"].hidden, true, "Success waits for the backend response navigation");
+  assert.equal(calls[0].form.method, "POST", "Submission uses POST");
+  assert.equal(calls[0].form.enctype, "application/x-www-form-urlencoded", "Submission remains URL encoded");
+  assert.match(calls[0].form.action, /script\.google\.com\/macros\/s\/AKfycbwRcY4YDX5VADHBJ3RL4VdDrfU4UY_zEX7Lhi_D2b3c2I4a6RFegDDw7u-Zpqyh_EDASQ\/exec$/, "Exact Apps Script endpoint is used");
+  assert.equal(calls[0].fields.firstName, "Ada", "First name is trimmed");
+  assert.equal(calls[0].fields.surname, "Smith", "Surname is trimmed");
+  assert.equal(calls[0].fields.phone, "082 555 0123", "Phone is trimmed");
+  assert.equal(calls[0].fields.language, "ENGLISH", "English is standardized");
+  assert.equal(calls[0].fields.vote, "YES", "Yes is standardized");
+  assert.deepEqual(Object.keys(calls[0].fields), ["firstName", "surname", "phone", "language", "vote"], "Field names are unchanged");
+  await releaseResponse();
   await Promise.all([firstSubmit, secondSubmit]);
   assert.equal(app.elements["success-screen"].hidden, false, "Success confirmation is shown");
   assert.match(app.elements["success-message"].textContent, /will be verified/, "Confirmation does not claim the vote was counted");
+  assert.equal(app.body.children.length, 0, "Temporary submission elements are removed");
 
   calls = [];
-  const afApp = createApp(async (url, options) => { calls.push({ url, options }); });
+  const afApp = createApp(({ form, frame }) => {
+    calls.push({ form, fields: submittedFields(form) });
+    frame.emit("load");
+  });
   await afApp.englishButton.emit("click");
   afApp.elements["first-name"].value = "Piet";
   afApp.elements.surname.value = "Botha";
@@ -139,10 +204,10 @@ async function run() {
   assert.equal(afApp.elements["vote-no"].textContent, "Nee", "Afrikaans No label is applied");
   afApp.elements.vote.value = "NO";
   await afApp.elements["vote-form"].emit("submit");
-  assert.equal(calls[0].options.body.get("language"), "AFRIKAANS", "Afrikaans is standardized");
-  assert.equal(calls[0].options.body.get("vote"), "NO", "Nee is standardized to NO");
+  assert.equal(calls[0].fields.language, "AFRIKAANS", "Afrikaans is standardized");
+  assert.equal(calls[0].fields.vote, "NO", "Nee is standardized to NO");
 
-  const failureApp = createApp(async () => { throw new Error("offline"); });
+  const failureApp = createApp(({ frame }) => { frame.emit("error"); });
   await failureApp.afrikaansButton.emit("click");
   failureApp.elements["first-name"].value = "Sara";
   failureApp.elements.surname.value = "Visser";
@@ -152,6 +217,10 @@ async function run() {
   assert.equal(failureApp.elements["form-status"].hidden, false, "Failure message is shown");
   assert.equal(failureApp.elements["first-name"].value, "Sara", "Failed submission retains entered data");
   assert.equal(failureApp.elements["vote-screen"].hidden, false, "Form stays visible after failure");
+  assert.equal(failureApp.elements["success-screen"].hidden, true, "Transport failure never shows success");
+
+  const source = fs.readFileSync(path.join(__dirname, "..", "script.js"), "utf8");
+  assert.doesNotMatch(source, /mode:\s*["']no-cors["']/, "Opaque no-cors fetch is not used");
 
   console.log("All interaction tests passed.");
 }

@@ -9,8 +9,8 @@ The site is intentionally limited to collecting a response. It does not verify m
 1. A visitor chooses English or Afrikaans.
 2. The entire voting interface is shown in the selected language.
 3. The visitor enters their first name, surname, phone number, and selects Yes/No (Ja/Nee).
-4. The form sends a URL-encoded `POST` request to the Google Apps Script web app.
-5. After the request completes, the visitor sees a receipt message explaining that membership will still be verified.
+4. A native HTML form sends a URL-encoded `POST` request to the Google Apps Script web app in a temporary hidden response frame.
+5. The visitor sees a receipt message only after the Apps Script response navigation completes. A failure or timeout keeps the entered information visible for review.
 
 Visitors can change language before submitting. Information already entered remains in the form when the language changes.
 
@@ -22,7 +22,7 @@ Submissions are sent to:
 https://script.google.com/macros/s/AKfycbwRcY4YDX5VADHBJ3RL4VdDrfU4UY_zEX7Lhi_D2b3c2I4a6RFegDDw7u-Zpqyh_EDASQ/exec
 ```
 
-The request uses `application/x-www-form-urlencoded` data so the Apps Script `doPost` handler can read the values through `e.parameter`.
+The request uses `application/x-www-form-urlencoded` data so the Apps Script `doPost` handler can read the values through `e.parameter`. The submission deliberately uses native form navigation instead of an opaque `fetch(..., { mode: "no-cors" })`; an opaque fetch cannot confirm that Apps Script returned a response.
 
 | Field | Submitted value |
 | --- | --- |

@@ -2,6 +2,7 @@
 
 const APPS_SCRIPT_ENDPOINT =
   "https://script.google.com/macros/s/AKfycbwRcY4YDX5VADHBJ3RL4VdDrfU4UY_zEX7Lhi_D2b3c2I4a6RFegDDw7u-Zpqyh_EDASQ/exec";
+const SUBMISSION_TIMEOUT_MS = 30000;
 
 const COPY = {
   en: {
@@ -27,7 +28,7 @@ const COPY = {
     required: "This field is required.",
     voteRequired: "Please select Yes or No.",
     error:
-      "We could not submit your response. Please check your connection and try again. Your information has not been cleared.",
+      "We could not confirm that your response was received. Please check your connection before trying again. Your information has not been cleared.",
     successEyebrow: "Response received",
     successHeading: "Thank you",
     success:
@@ -56,7 +57,7 @@ const COPY = {
     required: "Hierdie veld word vereis.",
     voteRequired: "Kies asseblief Ja of Nee.",
     error:
-      "Ons kon nie jou antwoord indien nie. Gaan jou verbinding na en probeer weer. Jou inligting is nie uitgevee nie.",
+      "Ons kon nie bevestig dat jou antwoord ontvang is nie. Gaan jou verbinding na voordat jy weer probeer. Jou inligting is nie uitgevee nie.",
     successEyebrow: "Antwoord ontvang",
     successHeading: "Dankie",
     success:
@@ -170,6 +171,109 @@ function normalizedPayload() {
   });
 }
 
+function createSubmissionFrame(name) {
+  const frame = document.createElement("iframe");
+  frame.name = name;
+  frame.title = "Vote submission response";
+  frame.hidden = true;
+  frame.src = "about:blank";
+  document.body.appendChild(frame);
+  return frame;
+}
+
+function waitForFrameReady(frame) {
+  try {
+    if (frame.contentDocument?.readyState === "complete") return Promise.resolve();
+  } catch (error) {
+    // A newly created about:blank frame should be same-origin. If a browser
+    // handles it differently, waiting for its load event is still safe.
+  }
+
+  return new Promise((resolve, reject) => {
+    const finish = (outcome) => {
+      window.clearTimeout(timeoutId);
+      frame.removeEventListener("load", onLoad);
+      frame.removeEventListener("error", onError);
+      outcome();
+    };
+    const onLoad = () => finish(resolve);
+    const onError = () =>
+      finish(() => reject(new Error("Submission frame could not initialize.")));
+    const timeoutId = window.setTimeout(
+      () => finish(() => reject(new Error("Submission frame did not initialize."))),
+      3000
+    );
+
+    frame.addEventListener("load", onLoad);
+    frame.addEventListener("error", onError);
+  });
+}
+
+function createTransportForm(payload, targetName) {
+  const transportForm = document.createElement("form");
+  transportForm.method = "POST";
+  transportForm.action = APPS_SCRIPT_ENDPOINT;
+  transportForm.target = targetName;
+  transportForm.enctype = "application/x-www-form-urlencoded";
+  transportForm.acceptCharset = "UTF-8";
+  transportForm.hidden = true;
+
+  payload.forEach((value, name) => {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    transportForm.appendChild(input);
+  });
+
+  document.body.appendChild(transportForm);
+  return transportForm;
+}
+
+async function submitToAppsScript(payload) {
+  const targetName = `agape_submission_${Date.now()}_${Math.random()
+    .toString(36)
+    .slice(2)}`;
+  const frame = createSubmissionFrame(targetName);
+  let transportForm;
+
+  try {
+    await waitForFrameReady(frame);
+    transportForm = createTransportForm(payload, targetName);
+
+    await new Promise((resolve, reject) => {
+      let settled = false;
+
+      const finish = (outcome) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        frame.removeEventListener("load", onLoad);
+        frame.removeEventListener("error", onError);
+        outcome();
+      };
+      const onLoad = () => finish(resolve);
+      const onError = () =>
+        finish(() => reject(new Error("Google Apps Script did not load a response.")));
+      const timeoutId = window.setTimeout(
+        () => finish(() => reject(new Error("Google Apps Script response timed out."))),
+        SUBMISSION_TIMEOUT_MS
+      );
+
+      frame.addEventListener("load", onLoad);
+      frame.addEventListener("error", onError);
+
+      // A native form navigation is used deliberately. Unlike an opaque
+      // no-cors fetch, its load event occurs only after Apps Script has handled
+      // the POST and completed its response navigation/redirect.
+      transportForm.submit();
+    });
+  } finally {
+    transportForm?.remove();
+    frame.remove();
+  }
+}
+
 async function submitVote(event) {
   event.preventDefault();
   if (isSubmitting || !currentLanguage) return;
@@ -181,17 +285,8 @@ async function submitVote(event) {
   submitButton.disabled = true;
   submitButton.textContent = COPY[currentLanguage].submitting;
 
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 15000);
-
   try {
-    await fetch(APPS_SCRIPT_ENDPOINT, {
-      method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-      body: normalizedPayload(),
-      signal: controller.signal
-    });
+    await submitToAppsScript(normalizedPayload());
 
     voteScreen.hidden = true;
     successScreen.hidden = false;
@@ -202,7 +297,6 @@ async function submitVote(event) {
     formStatus.hidden = false;
     formStatus.focus?.();
   } finally {
-    window.clearTimeout(timeoutId);
     isSubmitting = false;
     submitButton.disabled = false;
     submitButton.textContent = COPY[currentLanguage].submit;

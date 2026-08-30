@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Agapé membership vote concerning the Seavale property.">
+    <meta name="theme-color" content="#183f3a">
+    <title>Agapé Membership Vote</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <main class="page-shell">
+      <section class="card" aria-labelledby="site-title">
+        <header class="brand">
+          <div class="brand-mark" aria-hidden="true">A</div>
+          <div>
+            <p class="brand-name">Agapé</p>
+            <h1 id="site-title">Membership Vote</h1>
+          </div>
+        </header>
+
+        <section id="language-screen" class="screen language-screen" aria-labelledby="language-heading">
+          <div class="intro-copy">
+            <p class="eyebrow">Welcome · Welkom</p>
+            <h2 id="language-heading">Choose your language<br><span lang="af">Kies jou taal</span></h2>
+            <p>Please select your preferred language to continue.<br><span lang="af">Kies asseblief jou voorkeurtaal om voort te gaan.</span></p>
+          </div>
+          <div class="language-actions">
+            <button class="button button-primary language-button" type="button" data-language="en">English</button>
+            <button class="button button-secondary language-button" type="button" data-language="af" lang="af">Afrikaans</button>
+          </div>
+        </section>
+
+        <section id="vote-screen" class="screen" aria-labelledby="form-heading" hidden>
+          <div class="screen-toolbar">
+            <span id="language-badge" class="language-badge">English</span>
+            <button id="change-language" class="text-button" type="button">Change language</button>
+          </div>
+
+          <div class="intro-copy">
+            <p id="form-eyebrow" class="eyebrow">Official membership response</p>
+            <h2 id="form-heading">Membership Vote</h2>
+          </div>
+
+          <div class="notice" role="note">
+            <span class="notice-icon" aria-hidden="true">i</span>
+            <p id="membership-notice"></p>
+          </div>
+
+          <form id="vote-form" novalidate>
+            <fieldset>
+              <legend id="vote-question"></legend>
+
+              <div class="field-grid">
+                <div class="field">
+                  <label id="first-name-label" for="first-name">First Name</label>
+                  <input id="first-name" name="firstName" type="text" autocomplete="given-name" maxlength="80" required>
+                  <p id="first-name-error" class="field-error" aria-live="polite"></p>
+                </div>
+
+                <div class="field">
+                  <label id="surname-label" for="surname">Surname</label>
+                  <input id="surname" name="surname" type="text" autocomplete="family-name" maxlength="80" required>
+                  <p id="surname-error" class="field-error" aria-live="polite"></p>
+                </div>
+              </div>
+
+              <div class="field">
+                <label id="phone-label" for="phone">Phone Number</label>
+                <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="30" required>
+                <p id="phone-error" class="field-error" aria-live="polite"></p>
+              </div>
+
+              <div class="field">
+                <label id="vote-label" for="vote">Vote</label>
+                <select id="vote" name="vote" required>
+                  <option id="vote-placeholder" value="">Select an option</option>
+                  <option id="vote-yes" value="YES">Yes</option>
+                  <option id="vote-no" value="NO">No</option>
+                </select>
+                <p id="vote-error" class="field-error" aria-live="polite"></p>
+              </div>
+            </fieldset>
+
+            <div id="form-status" class="form-status" role="alert" aria-live="assertive" hidden></div>
+            <button id="submit-button" class="button button-primary submit-button" type="submit">Submit response</button>
+            <p id="privacy-note" class="privacy-note">Your response will be securely sent for later membership verification.</p>
+          </form>
+        </section>
+
+        <section id="success-screen" class="screen success-screen" aria-labelledby="success-heading" hidden>
+          <div class="success-icon" aria-hidden="true">✓</div>
+          <p id="success-eyebrow" class="eyebrow">Response received</p>
+          <h2 id="success-heading">Thank you</h2>
+          <p id="success-message"></p>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

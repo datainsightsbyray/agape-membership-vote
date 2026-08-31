@@ -209,10 +209,12 @@ function waitForFrameReady(frame) {
   });
 }
 
-function createTransportForm(payload, targetName) {
+function createTransportForm(payload, targetName, submissionId) {
   const transportForm = document.createElement("form");
   transportForm.method = "POST";
-  transportForm.action = APPS_SCRIPT_ENDPOINT;
+  transportForm.action = `${APPS_SCRIPT_ENDPOINT}?submissionId=${encodeURIComponent(
+    submissionId
+  )}`;
   transportForm.target = targetName;
   transportForm.enctype = "application/x-www-form-urlencoded";
   transportForm.acceptCharset = "UTF-8";
@@ -245,15 +247,16 @@ function isTrustedAppsScriptOrigin(origin) {
 }
 
 async function submitToAppsScript(payload) {
-  const targetName = `agape_submission_${Date.now()}_${Math.random()
+  const submissionId = `${Date.now()}_${Math.random().toString(36).slice(2)}_${Math.random()
     .toString(36)
     .slice(2)}`;
+  const targetName = `agape_submission_${submissionId}`;
   const frame = createSubmissionFrame(targetName);
   let transportForm;
 
   try {
     await waitForFrameReady(frame);
-    transportForm = createTransportForm(payload, targetName);
+    transportForm = createTransportForm(payload, targetName, submissionId);
 
     await new Promise((resolve, reject) => {
       let settled = false;
@@ -269,9 +272,9 @@ async function submitToAppsScript(payload) {
       const onError = () =>
         finish(() => reject(new Error("Google Apps Script did not load a response.")));
       const onMessage = (event) => {
-        if (event.source !== frame.contentWindow) return;
         if (!isTrustedAppsScriptOrigin(event.origin)) return;
         if (event.data?.type !== "agape-vote-response") return;
+        if (event.data.submissionId !== submissionId) return;
 
         if (event.data.ok === true) {
           finish(resolve);

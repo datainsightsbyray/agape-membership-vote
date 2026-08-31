@@ -165,6 +165,10 @@ function submittedFields(form) {
   return Object.fromEntries(form.children.map((input) => [input.name, input.value]));
 }
 
+function submissionId(form) {
+  return new URL(form.action).searchParams.get("submissionId");
+}
+
 async function run() {
   let calls = [];
   let releaseResponse;
@@ -174,7 +178,11 @@ async function run() {
       window.emit("message", {
         source: frame.contentWindow,
         origin: "https://script.google.com",
-        data: { type: "agape-vote-response", ok: true }
+        data: {
+          type: "agape-vote-response",
+          ok: true,
+          submissionId: submissionId(form)
+        }
       });
   });
 
@@ -201,7 +209,7 @@ async function run() {
   assert.equal(app.elements["success-screen"].hidden, true, "Success waits for the backend response navigation");
   assert.equal(calls[0].form.method, "POST", "Submission uses POST");
   assert.equal(calls[0].form.enctype, "application/x-www-form-urlencoded", "Submission remains URL encoded");
-  assert.match(calls[0].form.action, /script\.google\.com\/macros\/s\/AKfycbwRcY4YDX5VADHBJ3RL4VdDrfU4UY_zEX7Lhi_D2b3c2I4a6RFegDDw7u-Zpqyh_EDASQ\/exec$/, "Exact Apps Script endpoint is used");
+  assert.match(calls[0].form.action, /script\.google\.com\/macros\/s\/AKfycbwRcY4YDX5VADHBJ3RL4VdDrfU4UY_zEX7Lhi_D2b3c2I4a6RFegDDw7u-Zpqyh_EDASQ\/exec\?submissionId=/, "Exact Apps Script endpoint is used with a response token");
   assert.equal(calls[0].fields.firstName, "Ada", "First name is trimmed");
   assert.equal(calls[0].fields.surname, "Smith", "Surname is trimmed");
   assert.equal(calls[0].fields.phone, "082 555 0123", "Phone is trimmed");
@@ -214,9 +222,19 @@ async function run() {
   await app.window.emit("message", {
     source: calls[0].frame.contentWindow,
     origin: "https://example.com",
-    data: { type: "agape-vote-response", ok: true }
+    data: {
+      type: "agape-vote-response",
+      ok: true,
+      submissionId: submissionId(calls[0].form)
+    }
   });
   assert.equal(app.elements["success-screen"].hidden, true, "Untrusted-origin acknowledgement is ignored");
+  await app.window.emit("message", {
+    source: calls[0].frame.contentWindow,
+    origin: "https://script.google.com",
+    data: { type: "agape-vote-response", ok: true, submissionId: "wrong-token" }
+  });
+  assert.equal(app.elements["success-screen"].hidden, true, "Wrong-token acknowledgement is ignored");
   await releaseResponse();
   await Promise.all([firstSubmit, secondSubmit]);
   assert.equal(app.elements["success-screen"].hidden, false, "Success confirmation is shown");
@@ -229,7 +247,11 @@ async function run() {
     window.emit("message", {
       source: frame.contentWindow,
       origin: "https://script.googleusercontent.com",
-      data: { type: "agape-vote-response", ok: true }
+      data: {
+        type: "agape-vote-response",
+        ok: true,
+        submissionId: submissionId(form)
+      }
     });
   });
   await afApp.englishButton.emit("click");
@@ -246,11 +268,15 @@ async function run() {
   assert.equal(calls[0].fields.language, "AFRIKAANS", "Afrikaans is standardized");
   assert.equal(calls[0].fields.vote, "NO", "Nee is standardized to NO");
 
-  const failureApp = createApp(({ frame, window }) => {
+  const failureApp = createApp(({ form, frame, window }) => {
     window.emit("message", {
       source: frame.contentWindow,
       origin: "https://script.google.com",
-      data: { type: "agape-vote-response", ok: false }
+      data: {
+        type: "agape-vote-response",
+        ok: false,
+        submissionId: submissionId(form)
+      }
     });
   });
   await failureApp.afrikaansButton.emit("click");

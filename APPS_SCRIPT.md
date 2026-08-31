@@ -13,7 +13,7 @@ Choose **Deploy → Manage deployments → Edit**, select a new version, confirm
 
 ## Backend code
 
-Keep the existing private sheet ID in the Apps Script project; do not add it to this public repository. Replace the deployed code with the version below, inserting the existing sheet ID where indicated.
+Keep the existing private sheet ID in the Apps Script project; do not add it to this public repository. Replace the deployed code with the version below, inserting the existing sheet ID where indicated. **The placeholder must be replaced before deployment or every submission will fail before reaching `appendRow`.**
 
 ```javascript
 const SHEET_ID = 'KEEP_YOUR_EXISTING_PRIVATE_SHEET_ID_HERE';
@@ -24,6 +24,9 @@ const CLIENT_ORIGINS = [
 ];
 
 function doPost(e) {
+  const p = e && e.parameter ? e.parameter : {};
+  const submissionId = cleanSubmissionId(p.submissionId);
+
   try {
     const sheet = SpreadsheetApp
       .openById(SHEET_ID)
@@ -33,7 +36,6 @@ function doPost(e) {
       throw new Error('Votes sheet not found.');
     }
 
-    const p = e.parameter;
     const firstName = cleanText(p.firstName);
     const surname = cleanText(p.surname);
     const phone = normalizePhone(p.phone);
@@ -62,10 +64,10 @@ function doPost(e) {
       lock.releaseLock();
     }
 
-    return responsePage(true, 'Thank you',
+    return responsePage(true, submissionId, 'Thank you',
       'Your response has been received and will be verified.');
   } catch (error) {
-    return responsePage(false, 'Submission failed', error.message);
+    return responsePage(false, submissionId, 'Submission failed', error.message);
   }
 }
 
@@ -75,10 +77,11 @@ function doGet() {
   );
 }
 
-function responsePage(ok, heading, message) {
+function responsePage(ok, submissionId, heading, message) {
   const payload = JSON.stringify({
     type: 'agape-vote-response',
-    ok: ok
+    ok: ok,
+    submissionId: submissionId
   });
 
   return HtmlService.createHtmlOutput(`
@@ -95,7 +98,7 @@ function responsePage(ok, heading, message) {
         <script>
           const allowedOrigins = ${JSON.stringify(CLIENT_ORIGINS)};
           allowedOrigins.forEach(function (origin) {
-            window.parent.postMessage(${payload}, origin);
+            window.top.postMessage(${payload}, origin);
           });
         </script>
       </body>
@@ -106,6 +109,12 @@ function responsePage(ok, heading, message) {
 function cleanText(value) {
   if (!value) return '';
   return String(value).trim().replace(/\s+/g, ' ');
+}
+
+function cleanSubmissionId(value) {
+  if (!value) return '';
+  const id = String(value).trim();
+  return /^[a-zA-Z0-9_-]{1,120}$/.test(id) ? id : '';
 }
 
 function normalizeVote(value) {
@@ -144,4 +153,4 @@ function escapeHtml(value) {
 }
 ```
 
-The `ALLOWALL` frame mode is required because the public frontend submits into a hidden cross-origin iframe. The response sends the acknowledgement to the approved Vercel and GitHub Pages origins. It contains no vote or personal data—only the acknowledgement type and a boolean result. The frontend also validates the iframe window and Google origin before accepting that acknowledgement.
+The `ALLOWALL` frame mode is required because the public frontend submits into a hidden cross-origin iframe. Apps Script runs the returned page inside its own nested Google iframe, so the response uses `window.top.postMessage` to reach the voting page. It sends the acknowledgement to the approved Vercel and GitHub Pages origins and contains no vote or personal data—only the acknowledgement type, boolean result, and random per-request token. The frontend validates both the Google origin and token before accepting it.

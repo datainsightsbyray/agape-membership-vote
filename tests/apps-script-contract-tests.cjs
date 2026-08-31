@@ -79,7 +79,8 @@ function run() {
       surname: "  Smith ",
       phone: " 082 123 4567 ",
       language: "en",
-      vote: "ja"
+      vote: "ja",
+      submissionId: "test_success_123"
     }
   });
 
@@ -98,6 +99,8 @@ function run() {
   assert.equal(successOutput.frameMode, "ALLOWALL", "The response can load in the submission iframe");
   assert.match(successOutput.content, /agape-vote-response/);
   assert.match(successOutput.content, /"ok":true/);
+  assert.match(successOutput.content, /"submissionId":"test_success_123"/);
+  assert.match(successOutput.content, /window\.top\.postMessage/);
   assert.match(successOutput.content, /https:\/\/agape-membership-vote\.vercel\.app/);
   assert.match(successOutput.content, /https:\/\/datainsightsbyray\.github\.io/);
 
@@ -108,13 +111,15 @@ function run() {
       surname: "Smith",
       phone: "0821234567",
       language: "ENGLISH",
-      vote: "MAYBE"
+      vote: "MAYBE",
+      submissionId: "test_failure_123"
     }
   });
 
   assert.equal(rejectedBackend.state.rows.length, 0, "An invalid vote writes no row");
   assert.equal(rejectedBackend.state.flushes, 0, "An invalid vote does not flush");
   assert.match(rejectedOutput.content, /"ok":false/);
+  assert.match(rejectedOutput.content, /"submissionId":"test_failure_123"/);
   assert.equal(rejectedOutput.frameMode, "ALLOWALL");
 
   const healthBackend = createBackend();

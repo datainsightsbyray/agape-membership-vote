@@ -17,6 +17,7 @@ class TestElement {
     this.children = [];
     this.parentNode = null;
     this.contentDocument = options.contentDocument;
+    this.contentWindow = options.contentWindow;
     this.tagName = options.tagName;
     this.onSubmit = options.onSubmit;
   }
@@ -91,13 +92,32 @@ function createApp(transportBehavior = () => {}) {
   const englishButton = new TestElement("english-button", { dataset: { language: "en" } });
   const afrikaansButton = new TestElement("afrikaans-button", { dataset: { language: "af" } });
   const body = new TestElement("body", { tagName: "BODY" });
+  const windowListeners = new Map();
+  const windowObject = {
+    setTimeout,
+    clearTimeout,
+    addEventListener(type, handler) {
+      if (!windowListeners.has(type)) windowListeners.set(type, []);
+      windowListeners.get(type).push(handler);
+    },
+    removeEventListener(type, handler) {
+      const listeners = windowListeners.get(type) || [];
+      windowListeners.set(type, listeners.filter((listener) => listener !== handler));
+    },
+    async emit(type, event) {
+      await Promise.all(
+        [...(windowListeners.get(type) || [])].map((listener) => listener(event))
+      );
+    }
+  };
 
   function createElement(tagName) {
     const normalizedTag = tagName.toUpperCase();
     if (normalizedTag === "IFRAME") {
       return new TestElement("dynamic-frame", {
         tagName: normalizedTag,
-        contentDocument: { readyState: "complete" }
+        contentDocument: { readyState: "complete" },
+        contentWindow: {}
       });
     }
     if (normalizedTag === "FORM") {
@@ -107,7 +127,7 @@ function createApp(transportBehavior = () => {}) {
           const frame = body.children.find(
             (child) => child.tagName === "IFRAME" && child.name === transportForm.target
           );
-          transportBehavior({ form: transportForm, frame });
+          transportBehavior({ form: transportForm, frame, window: windowObject });
         }
       });
     }
@@ -134,10 +154,11 @@ function createApp(transportBehavior = () => {}) {
   vm.runInNewContext(source, {
     document,
     URLSearchParams,
-    window: { setTimeout, clearTimeout }
+    URL,
+    window: windowObject
   });
 
-  return { elements, englishButton, afrikaansButton, body };
+  return { elements, englishButton, afrikaansButton, body, window: windowObject };
 }
 
 function submittedFields(form) {
@@ -147,9 +168,14 @@ function submittedFields(form) {
 async function run() {
   let calls = [];
   let releaseResponse;
-  const app = createApp(({ form, frame }) => {
+  const app = createApp(({ form, frame, window }) => {
     calls.push({ form, frame, fields: submittedFields(form) });
-    releaseResponse = () => frame.emit("load");
+    releaseResponse = () =>
+      window.emit("message", {
+        source: frame.contentWindow,
+        origin: "https://script.google.com",
+        data: { type: "agape-vote-response", ok: true }
+      });
   });
 
   await app.englishButton.emit("click");
@@ -182,6 +208,15 @@ async function run() {
   assert.equal(calls[0].fields.language, "ENGLISH", "English is standardized");
   assert.equal(calls[0].fields.vote, "YES", "Yes is standardized");
   assert.deepEqual(Object.keys(calls[0].fields), ["firstName", "surname", "phone", "language", "vote"], "Field names are unchanged");
+  await calls[0].frame.emit("load");
+  await Promise.resolve();
+  assert.equal(app.elements["success-screen"].hidden, true, "Iframe load alone is not accepted as success");
+  await app.window.emit("message", {
+    source: calls[0].frame.contentWindow,
+    origin: "https://example.com",
+    data: { type: "agape-vote-response", ok: true }
+  });
+  assert.equal(app.elements["success-screen"].hidden, true, "Untrusted-origin acknowledgement is ignored");
   await releaseResponse();
   await Promise.all([firstSubmit, secondSubmit]);
   assert.equal(app.elements["success-screen"].hidden, false, "Success confirmation is shown");
@@ -189,9 +224,13 @@ async function run() {
   assert.equal(app.body.children.length, 0, "Temporary submission elements are removed");
 
   calls = [];
-  const afApp = createApp(({ form, frame }) => {
+  const afApp = createApp(({ form, frame, window }) => {
     calls.push({ form, fields: submittedFields(form) });
-    frame.emit("load");
+    window.emit("message", {
+      source: frame.contentWindow,
+      origin: "https://script.googleusercontent.com",
+      data: { type: "agape-vote-response", ok: true }
+    });
   });
   await afApp.englishButton.emit("click");
   afApp.elements["first-name"].value = "Piet";
@@ -207,7 +246,13 @@ async function run() {
   assert.equal(calls[0].fields.language, "AFRIKAANS", "Afrikaans is standardized");
   assert.equal(calls[0].fields.vote, "NO", "Nee is standardized to NO");
 
-  const failureApp = createApp(({ frame }) => { frame.emit("error"); });
+  const failureApp = createApp(({ frame, window }) => {
+    window.emit("message", {
+      source: frame.contentWindow,
+      origin: "https://script.google.com",
+      data: { type: "agape-vote-response", ok: false }
+    });
+  });
   await failureApp.afrikaansButton.emit("click");
   failureApp.elements["first-name"].value = "Sara";
   failureApp.elements.surname.value = "Visser";
@@ -217,10 +262,11 @@ async function run() {
   assert.equal(failureApp.elements["form-status"].hidden, false, "Failure message is shown");
   assert.equal(failureApp.elements["first-name"].value, "Sara", "Failed submission retains entered data");
   assert.equal(failureApp.elements["vote-screen"].hidden, false, "Form stays visible after failure");
-  assert.equal(failureApp.elements["success-screen"].hidden, true, "Transport failure never shows success");
+  assert.equal(failureApp.elements["success-screen"].hidden, true, "Backend rejection never shows success");
 
   const source = fs.readFileSync(path.join(__dirname, "..", "script.js"), "utf8");
   assert.doesNotMatch(source, /mode:\s*["']no-cors["']/, "Opaque no-cors fetch is not used");
+  assert.match(source, /agape-vote-response/, "Explicit backend acknowledgement is required");
 
   console.log("All interaction tests passed.");
 }

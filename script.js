@@ -230,6 +230,20 @@ function createTransportForm(payload, targetName) {
   return transportForm;
 }
 
+function isTrustedAppsScriptOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    return (
+      url.protocol === "https:" &&
+      (url.hostname === "script.google.com" ||
+        url.hostname === "script.googleusercontent.com" ||
+        url.hostname.endsWith(".googleusercontent.com"))
+    );
+  } catch (error) {
+    return false;
+  }
+}
+
 async function submitToAppsScript(payload) {
   const targetName = `agape_submission_${Date.now()}_${Math.random()
     .toString(36)
@@ -248,24 +262,37 @@ async function submitToAppsScript(payload) {
         if (settled) return;
         settled = true;
         window.clearTimeout(timeoutId);
-        frame.removeEventListener("load", onLoad);
         frame.removeEventListener("error", onError);
+        window.removeEventListener("message", onMessage);
         outcome();
       };
-      const onLoad = () => finish(resolve);
       const onError = () =>
         finish(() => reject(new Error("Google Apps Script did not load a response.")));
+      const onMessage = (event) => {
+        if (event.source !== frame.contentWindow) return;
+        if (!isTrustedAppsScriptOrigin(event.origin)) return;
+        if (event.data?.type !== "agape-vote-response") return;
+
+        if (event.data.ok === true) {
+          finish(resolve);
+        } else {
+          finish(() => reject(new Error("Google Apps Script rejected the submission.")));
+        }
+      };
       const timeoutId = window.setTimeout(
-        () => finish(() => reject(new Error("Google Apps Script response timed out."))),
+        () =>
+          finish(() =>
+            reject(new Error("Google Apps Script acknowledgement timed out."))
+          ),
         SUBMISSION_TIMEOUT_MS
       );
 
-      frame.addEventListener("load", onLoad);
       frame.addEventListener("error", onError);
+      window.addEventListener("message", onMessage);
 
-      // A native form navigation is used deliberately. Unlike an opaque
-      // cross-origin fetch, its load event occurs only after Apps Script has
-      // handled the POST and completed its response navigation/redirect.
+      // The response page must explicitly acknowledge success with postMessage.
+      // An iframe load alone is not proof that appendRow completed; Google sign-in
+      // and Apps Script error pages can also load successfully.
       transportForm.submit();
     });
   } finally {

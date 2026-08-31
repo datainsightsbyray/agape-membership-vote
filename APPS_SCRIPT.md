@@ -1,0 +1,141 @@
+# Google Apps Script deployment
+
+The frontend only displays its success screen after the Apps Script response explicitly confirms that `appendRow` and `SpreadsheetApp.flush()` completed. This prevents Google sign-in pages and caught backend errors from being mistaken for successful votes.
+
+## Required deployment settings
+
+Edit the existing web-app deployment so its `/exec` URL stays unchanged:
+
+- **Execute as:** Me
+- **Who has access:** Anyone
+
+Choose **Deploy → Manage deployments → Edit**, select a new version, confirm these settings, and deploy. Opening the `/exec` URL in a private/incognito browser window must display `Agapé Voting Service is running.` without asking for a Google sign-in.
+
+## Backend code
+
+Keep the existing private sheet ID in the Apps Script project; do not add it to this public repository. Replace the deployed code with the version below, inserting the existing sheet ID where indicated.
+
+```javascript
+const SHEET_ID = 'KEEP_YOUR_EXISTING_PRIVATE_SHEET_ID_HERE';
+const SHEET_NAME = 'Votes';
+const CLIENT_ORIGIN = 'https://datainsightsbyray.github.io';
+
+function doPost(e) {
+  try {
+    const sheet = SpreadsheetApp
+      .openById(SHEET_ID)
+      .getSheetByName(SHEET_NAME);
+
+    if (!sheet) {
+      throw new Error('Votes sheet not found.');
+    }
+
+    const p = e.parameter;
+    const firstName = cleanText(p.firstName);
+    const surname = cleanText(p.surname);
+    const phone = normalizePhone(p.phone);
+    const language = normalizeLanguage(p.language);
+    const vote = normalizeVote(p.vote);
+
+    if (!firstName) throw new Error('First name is required.');
+    if (!surname) throw new Error('Surname is required.');
+    if (!phone) throw new Error('Phone number is required.');
+    if (!language) throw new Error('Invalid language.');
+    if (!vote) throw new Error('Invalid vote.');
+
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      sheet.appendRow([
+        new Date(),
+        firstName,
+        surname,
+        phone,
+        language,
+        vote
+      ]);
+      SpreadsheetApp.flush();
+    } finally {
+      lock.releaseLock();
+    }
+
+    return responsePage(true, 'Thank you',
+      'Your response has been received and will be verified.');
+  } catch (error) {
+    return responsePage(false, 'Submission failed', error.message);
+  }
+}
+
+function doGet() {
+  return HtmlService.createHtmlOutput(
+    '<h2>Agapé Voting Service is running.</h2>'
+  );
+}
+
+function responsePage(ok, heading, message) {
+  const payload = JSON.stringify({
+    type: 'agape-vote-response',
+    ok: ok
+  });
+
+  return HtmlService.createHtmlOutput(`
+    <!doctype html>
+    <html>
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>${escapeHtml(heading)}</title>
+      </head>
+      <body>
+        <h2>${escapeHtml(heading)}</h2>
+        <p>${escapeHtml(message)}</p>
+        <script>
+          window.parent.postMessage(${payload}, '${CLIENT_ORIGIN}');
+        </script>
+      </body>
+    </html>
+  `).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function cleanText(value) {
+  if (!value) return '';
+  return String(value).trim().replace(/\s+/g, ' ');
+}
+
+function normalizeVote(value) {
+  if (!value) return '';
+  const vote = String(value).trim().toUpperCase();
+  if (vote === 'YES' || vote === 'JA') return 'YES';
+  if (vote === 'NO' || vote === 'NEE') return 'NO';
+  return '';
+}
+
+function normalizeLanguage(value) {
+  if (!value) return '';
+  const language = String(value).trim().toUpperCase();
+  if (language === 'EN' || language === 'ENGLISH') return 'ENGLISH';
+  if (language === 'AF' || language === 'AFRIKAANS') return 'AFRIKAANS';
+  return '';
+}
+
+function normalizePhone(value) {
+  if (!value) return '';
+  let phone = String(value).trim().replace(/[^\d+]/g, '');
+  if (phone.startsWith('+')) phone = phone.substring(1);
+  if (phone.startsWith('0') && phone.length === 10) {
+    phone = '27' + phone.substring(1);
+  }
+  return phone;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+```
+
+The `ALLOWALL` frame mode is required because the GitHub Pages frontend submits into a hidden cross-origin iframe. The response contains no vote or personal data; it sends only the acknowledgement type and a boolean result. The frontend also validates the iframe window and Google origin before accepting that acknowledgement.

@@ -98,6 +98,7 @@ function run() {
   assert.equal(successOutput.frameMode, "ALLOWALL", "The response can load in the submission iframe");
   assert.match(successOutput.content, /agape-vote-response/);
   assert.match(successOutput.content, /"ok":true/);
+  assert.match(successOutput.content, /https:\/\/agape-membership-vote\.vercel\.app/);
   assert.match(successOutput.content, /https:\/\/datainsightsbyray\.github\.io/);
 
   const rejectedBackend = createBackend();

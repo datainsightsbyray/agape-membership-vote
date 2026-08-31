@@ -18,7 +18,10 @@ Keep the existing private sheet ID in the Apps Script project; do not add it to 
 ```javascript
 const SHEET_ID = 'KEEP_YOUR_EXISTING_PRIVATE_SHEET_ID_HERE';
 const SHEET_NAME = 'Votes';
-const CLIENT_ORIGIN = 'https://datainsightsbyray.github.io';
+const CLIENT_ORIGINS = [
+  'https://agape-membership-vote.vercel.app',
+  'https://datainsightsbyray.github.io'
+];
 
 function doPost(e) {
   try {
@@ -90,7 +93,10 @@ function responsePage(ok, heading, message) {
         <h2>${escapeHtml(heading)}</h2>
         <p>${escapeHtml(message)}</p>
         <script>
-          window.parent.postMessage(${payload}, '${CLIENT_ORIGIN}');
+          const allowedOrigins = ${JSON.stringify(CLIENT_ORIGINS)};
+          allowedOrigins.forEach(function (origin) {
+            window.parent.postMessage(${payload}, origin);
+          });
         </script>
       </body>
     </html>
@@ -138,4 +144,4 @@ function escapeHtml(value) {
 }
 ```
 
-The `ALLOWALL` frame mode is required because the GitHub Pages frontend submits into a hidden cross-origin iframe. The response contains no vote or personal data; it sends only the acknowledgement type and a boolean result. The frontend also validates the iframe window and Google origin before accepting that acknowledgement.
+The `ALLOWALL` frame mode is required because the public frontend submits into a hidden cross-origin iframe. The response sends the acknowledgement to the approved Vercel and GitHub Pages origins. It contains no vote or personal data—only the acknowledgement type and a boolean result. The frontend also validates the iframe window and Google origin before accepting that acknowledgement.

@@ -79,7 +79,7 @@ class TestElement {
   }
 }
 
-function createApp(transportBehavior = () => {}) {
+function createApp(transportBehavior = () => {}, receiptBehavior = () => {}) {
   const ids = [
     "language-screen", "vote-screen", "success-screen", "vote-form", "submit-button",
     "form-status", "change-language", "first-name", "surname", "phone", "vote",
@@ -110,6 +110,14 @@ function createApp(transportBehavior = () => {}) {
       );
     }
   };
+  const appendToBody = body.appendChild.bind(body);
+  body.appendChild = (child) => {
+    appendToBody(child);
+    if (child.tagName === "SCRIPT") {
+      receiptBehavior({ script: child, window: windowObject });
+    }
+    return child;
+  };
 
   function createElement(tagName) {
     const normalizedTag = tagName.toUpperCase();
@@ -130,6 +138,9 @@ function createApp(transportBehavior = () => {}) {
           transportBehavior({ form: transportForm, frame, window: windowObject });
         }
       });
+    }
+    if (normalizedTag === "SCRIPT") {
+      return new TestElement("dynamic-script", { tagName: normalizedTag });
     }
     return new TestElement("dynamic-input", { tagName: normalizedTag });
   }
@@ -169,20 +180,25 @@ function submissionId(form) {
   return new URL(form.action).searchParams.get("submissionId");
 }
 
+function receiptRequest(script) {
+  const url = new URL(script.src);
+  return {
+    callback: url.searchParams.get("callback"),
+    submissionId: url.searchParams.get("submissionId")
+  };
+}
+
 async function run() {
   let calls = [];
   let releaseResponse;
-  const app = createApp(({ form, frame, window }) => {
+  const app = createApp(({ form, frame }) => {
     calls.push({ form, frame, fields: submittedFields(form) });
+  }, ({ script, window }) => {
+    const request = receiptRequest(script);
     releaseResponse = () =>
-      window.emit("message", {
-        source: frame.contentWindow,
-        origin: "https://script.google.com",
-        data: {
-          type: "agape-vote-response",
-          ok: true,
-          submissionId: submissionId(form)
-        }
+      window[request.callback]({
+        submissionId: request.submissionId,
+        status: "SAVED"
       });
   });
 
@@ -219,22 +235,13 @@ async function run() {
   await calls[0].frame.emit("load");
   await Promise.resolve();
   assert.equal(app.elements["success-screen"].hidden, true, "Iframe load alone is not accepted as success");
-  await app.window.emit("message", {
-    source: calls[0].frame.contentWindow,
-    origin: "https://example.com",
-    data: {
-      type: "agape-vote-response",
-      ok: true,
-      submissionId: submissionId(calls[0].form)
-    }
+  const activeReceiptScript = app.body.children.find((child) => child.tagName === "SCRIPT");
+  const activeReceiptRequest = receiptRequest(activeReceiptScript);
+  app.window[activeReceiptRequest.callback]({
+    submissionId: "wrong-token",
+    status: "SAVED"
   });
-  assert.equal(app.elements["success-screen"].hidden, true, "Untrusted-origin acknowledgement is ignored");
-  await app.window.emit("message", {
-    source: calls[0].frame.contentWindow,
-    origin: "https://script.google.com",
-    data: { type: "agape-vote-response", ok: true, submissionId: "wrong-token" }
-  });
-  assert.equal(app.elements["success-screen"].hidden, true, "Wrong-token acknowledgement is ignored");
+  assert.equal(app.elements["success-screen"].hidden, true, "Wrong-token receipt is ignored");
   await releaseResponse();
   await Promise.all([firstSubmit, secondSubmit]);
   assert.equal(app.elements["success-screen"].hidden, false, "Success confirmation is shown");
@@ -242,16 +249,13 @@ async function run() {
   assert.equal(app.body.children.length, 0, "Temporary submission elements are removed");
 
   calls = [];
-  const afApp = createApp(({ form, frame, window }) => {
+  const afApp = createApp(({ form }) => {
     calls.push({ form, fields: submittedFields(form) });
-    window.emit("message", {
-      source: frame.contentWindow,
-      origin: "https://script.googleusercontent.com",
-      data: {
-        type: "agape-vote-response",
-        ok: true,
-        submissionId: submissionId(form)
-      }
+  }, ({ script, window }) => {
+    const request = receiptRequest(script);
+    window[request.callback]({
+      submissionId: request.submissionId,
+      status: "SAVED"
     });
   });
   await afApp.englishButton.emit("click");
@@ -268,15 +272,11 @@ async function run() {
   assert.equal(calls[0].fields.language, "AFRIKAANS", "Afrikaans is standardized");
   assert.equal(calls[0].fields.vote, "NO", "Nee is standardized to NO");
 
-  const failureApp = createApp(({ form, frame, window }) => {
-    window.emit("message", {
-      source: frame.contentWindow,
-      origin: "https://script.google.com",
-      data: {
-        type: "agape-vote-response",
-        ok: false,
-        submissionId: submissionId(form)
-      }
+  const failureApp = createApp(() => {}, ({ script, window }) => {
+    const request = receiptRequest(script);
+    window[request.callback]({
+      submissionId: request.submissionId,
+      status: "ERROR"
     });
   });
   await failureApp.afrikaansButton.emit("click");
@@ -292,7 +292,7 @@ async function run() {
 
   const source = fs.readFileSync(path.join(__dirname, "..", "script.js"), "utf8");
   assert.doesNotMatch(source, /mode:\s*["']no-cors["']/, "Opaque no-cors fetch is not used");
-  assert.match(source, /agape-vote-response/, "Explicit backend acknowledgement is required");
+  assert.match(source, /action:\s*"status"/, "Explicit backend receipt polling is required");
 
   console.log("All interaction tests passed.");
 }

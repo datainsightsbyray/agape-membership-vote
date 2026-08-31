@@ -14,7 +14,8 @@ function createBackend() {
     rows: [],
     flushes: 0,
     lockWaits: 0,
-    lockReleases: 0
+    lockReleases: 0,
+    receipts: new Map()
   };
 
   const sheet = {
@@ -47,6 +48,32 @@ function createBackend() {
           },
           releaseLock() {
             state.lockReleases += 1;
+          }
+        };
+      }
+    },
+    CacheService: {
+      getScriptCache() {
+        return {
+          put(key, value, ttl) {
+            assert.equal(ttl, 120);
+            state.receipts.set(key, value);
+          },
+          get(key) {
+            return state.receipts.get(key) || null;
+          }
+        };
+      }
+    },
+    ContentService: {
+      MimeType: { JAVASCRIPT: "JAVASCRIPT" },
+      createTextOutput(content) {
+        return {
+          content,
+          mimeType: null,
+          setMimeType(mimeType) {
+            this.mimeType = mimeType;
+            return this;
           }
         };
       }
@@ -97,12 +124,21 @@ function run() {
   assert.equal(successBackend.state.lockWaits, 1, "Concurrent writes acquire the script lock");
   assert.equal(successBackend.state.lockReleases, 1, "The script lock is released");
   assert.equal(successOutput.frameMode, "ALLOWALL", "The response can load in the submission iframe");
-  assert.match(successOutput.content, /agape-vote-response/);
-  assert.match(successOutput.content, /"ok":true/);
-  assert.match(successOutput.content, /"submissionId":"test_success_123"/);
-  assert.match(successOutput.content, /window\.top\.postMessage/);
-  assert.match(successOutput.content, /https:\/\/agape-membership-vote\.vercel\.app/);
-  assert.match(successOutput.content, /https:\/\/datainsightsbyray\.github\.io/);
+  assert.equal(
+    successBackend.state.receipts.get("vote_receipt_test_success_123"),
+    "SAVED",
+    "A saved vote creates a short-lived receipt"
+  );
+  const savedReceipt = successBackend.context.doGet({
+    parameter: {
+      action: "status",
+      submissionId: "test_success_123",
+      callback: "__agapeVoteReceipt_test_success_123"
+    }
+  });
+  assert.equal(savedReceipt.mimeType, "JAVASCRIPT");
+  assert.match(savedReceipt.content, /__agapeVoteReceipt_test_success_123/);
+  assert.match(savedReceipt.content, /"status":"SAVED"/);
 
   const rejectedBackend = createBackend();
   const rejectedOutput = rejectedBackend.context.doPost({
@@ -118,12 +154,23 @@ function run() {
 
   assert.equal(rejectedBackend.state.rows.length, 0, "An invalid vote writes no row");
   assert.equal(rejectedBackend.state.flushes, 0, "An invalid vote does not flush");
-  assert.match(rejectedOutput.content, /"ok":false/);
-  assert.match(rejectedOutput.content, /"submissionId":"test_failure_123"/);
   assert.equal(rejectedOutput.frameMode, "ALLOWALL");
+  assert.equal(
+    rejectedBackend.state.receipts.get("vote_receipt_test_failure_123"),
+    "ERROR",
+    "A rejected vote creates an error receipt"
+  );
+  const rejectedReceipt = rejectedBackend.context.doGet({
+    parameter: {
+      action: "status",
+      submissionId: "test_failure_123",
+      callback: "__agapeVoteReceipt_test_failure_123"
+    }
+  });
+  assert.match(rejectedReceipt.content, /"status":"ERROR"/);
 
   const healthBackend = createBackend();
-  assert.match(healthBackend.context.doGet().content, /Voting Service is running/);
+  assert.match(healthBackend.context.doGet({ parameter: {} }).content, /Voting Service is running/);
 
   console.log("All Apps Script contract tests passed.");
 }

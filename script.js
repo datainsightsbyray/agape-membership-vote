@@ -3,6 +3,7 @@
 const APPS_SCRIPT_ENDPOINT =
   "https://script.google.com/macros/s/AKfycbwRcY4YDX5VADHBJ3RL4VdDrfU4UY_zEX7Lhi_D2b3c2I4a6RFegDDw7u-Zpqyh_EDASQ/exec";
 const SUBMISSION_TIMEOUT_MS = 30000;
+const STATUS_POLL_INTERVAL_MS = 750;
 
 const COPY = {
   en: {
@@ -232,18 +233,77 @@ function createTransportForm(payload, targetName, submissionId) {
   return transportForm;
 }
 
-function isTrustedAppsScriptOrigin(origin) {
-  try {
-    const url = new URL(origin);
-    return (
-      url.protocol === "https:" &&
-      (url.hostname === "script.google.com" ||
-        url.hostname === "script.googleusercontent.com" ||
-        url.hostname.endsWith(".googleusercontent.com"))
+function waitForAppsScriptReceipt(submissionId, frame) {
+  return new Promise((resolve, reject) => {
+    const callbackName = `__agapeVoteReceipt_${submissionId}`;
+    let activeScript = null;
+    let pollTimer = null;
+    let settled = false;
+
+    const cleanupScript = () => {
+      activeScript?.remove();
+      activeScript = null;
+    };
+
+    const finish = (outcome) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeoutId);
+      window.clearTimeout(pollTimer);
+      frame.removeEventListener("error", onFrameError);
+      cleanupScript();
+      delete window[callbackName];
+      outcome();
+    };
+
+    const schedulePoll = () => {
+      if (settled) return;
+      pollTimer = window.setTimeout(poll, STATUS_POLL_INTERVAL_MS);
+    };
+
+    const onFrameError = () =>
+      finish(() => reject(new Error("Google Apps Script did not accept the request.")));
+
+    window[callbackName] = (receipt) => {
+      cleanupScript();
+
+      if (receipt?.submissionId !== submissionId) {
+        schedulePoll();
+        return;
+      }
+
+      if (receipt.status === "SAVED") {
+        finish(resolve);
+      } else if (receipt.status === "ERROR") {
+        finish(() => reject(new Error("Google Apps Script rejected the submission.")));
+      } else {
+        schedulePoll();
+      }
+    };
+
+    function poll() {
+      cleanupScript();
+      activeScript = document.createElement("script");
+      const query = new URLSearchParams({
+        action: "status",
+        submissionId,
+        callback: callbackName,
+        cacheBust: `${Date.now()}_${Math.random().toString(36).slice(2)}`
+      });
+      activeScript.src = `${APPS_SCRIPT_ENDPOINT}?${query.toString()}`;
+      activeScript.async = true;
+      activeScript.onerror = schedulePoll;
+      document.body.appendChild(activeScript);
+    }
+
+    const timeoutId = window.setTimeout(
+      () => finish(() => reject(new Error("Google Apps Script receipt timed out."))),
+      SUBMISSION_TIMEOUT_MS
     );
-  } catch (error) {
-    return false;
-  }
+
+    frame.addEventListener("error", onFrameError);
+    poll();
+  });
 }
 
 async function submitToAppsScript(payload) {
@@ -257,47 +317,9 @@ async function submitToAppsScript(payload) {
   try {
     await waitForFrameReady(frame);
     transportForm = createTransportForm(payload, targetName, submissionId);
-
-    await new Promise((resolve, reject) => {
-      let settled = false;
-
-      const finish = (outcome) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timeoutId);
-        frame.removeEventListener("error", onError);
-        window.removeEventListener("message", onMessage);
-        outcome();
-      };
-      const onError = () =>
-        finish(() => reject(new Error("Google Apps Script did not load a response.")));
-      const onMessage = (event) => {
-        if (!isTrustedAppsScriptOrigin(event.origin)) return;
-        if (event.data?.type !== "agape-vote-response") return;
-        if (event.data.submissionId !== submissionId) return;
-
-        if (event.data.ok === true) {
-          finish(resolve);
-        } else {
-          finish(() => reject(new Error("Google Apps Script rejected the submission.")));
-        }
-      };
-      const timeoutId = window.setTimeout(
-        () =>
-          finish(() =>
-            reject(new Error("Google Apps Script acknowledgement timed out."))
-          ),
-        SUBMISSION_TIMEOUT_MS
-      );
-
-      frame.addEventListener("error", onError);
-      window.addEventListener("message", onMessage);
-
-      // The response page must explicitly acknowledge success with postMessage.
-      // An iframe load alone is not proof that appendRow completed; Google sign-in
-      // and Apps Script error pages can also load successfully.
-      transportForm.submit();
-    });
+    const receiptPromise = waitForAppsScriptReceipt(submissionId, frame);
+    transportForm.submit();
+    await receiptPromise;
   } finally {
     transportForm?.remove();
     frame.remove();

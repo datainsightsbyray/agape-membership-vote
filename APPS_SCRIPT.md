@@ -18,10 +18,7 @@ Keep the existing private sheet ID in the Apps Script project; do not add it to 
 ```javascript
 const SHEET_ID = 'KEEP_YOUR_EXISTING_PRIVATE_SHEET_ID_HERE';
 const SHEET_NAME = 'Votes';
-const CLIENT_ORIGINS = [
-  'https://agape-membership-vote.vercel.app',
-  'https://datainsightsbyray.github.io'
-];
+const RECEIPT_TTL_SECONDS = 120;
 
 function doPost(e) {
   const p = e && e.parameter ? e.parameter : {};
@@ -47,6 +44,7 @@ function doPost(e) {
     if (!phone) throw new Error('Phone number is required.');
     if (!language) throw new Error('Invalid language.');
     if (!vote) throw new Error('Invalid vote.');
+    if (!submissionId) throw new Error('Invalid submission ID.');
 
     const lock = LockService.getScriptLock();
     lock.waitLock(10000);
@@ -60,6 +58,7 @@ function doPost(e) {
         vote
       ]);
       SpreadsheetApp.flush();
+      saveReceipt(submissionId, 'SAVED');
     } finally {
       lock.releaseLock();
     }
@@ -67,23 +66,60 @@ function doPost(e) {
     return responsePage(true, submissionId, 'Thank you',
       'Your response has been received and will be verified.');
   } catch (error) {
+    if (submissionId) saveReceipt(submissionId, 'ERROR');
     return responsePage(false, submissionId, 'Submission failed', error.message);
   }
 }
 
-function doGet() {
+function doGet(e) {
+  const p = e && e.parameter ? e.parameter : {};
+
+  if (p.action === 'status') {
+    return receiptResponse(p.submissionId, p.callback);
+  }
+
   return HtmlService.createHtmlOutput(
     '<h2>Agapé Voting Service is running.</h2>'
   );
 }
 
-function responsePage(ok, submissionId, heading, message) {
+function saveReceipt(submissionId, status) {
+  try {
+    CacheService.getScriptCache().put(
+      'vote_receipt_' + submissionId,
+      status,
+      RECEIPT_TTL_SECONDS
+    );
+  } catch (error) {
+    // The row remains saved even if the short-lived receipt cache is unavailable.
+  }
+}
+
+function receiptResponse(rawSubmissionId, rawCallback) {
+  const submissionId = cleanSubmissionId(rawSubmissionId);
+  const callback = cleanCallback(rawCallback);
+
+  if (!submissionId || !callback) {
+    return ContentService
+      .createTextOutput('/* invalid receipt request */')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+
+  const status = CacheService.getScriptCache().get(
+    'vote_receipt_' + submissionId
+  ) || 'PENDING';
+
   const payload = JSON.stringify({
-    type: 'agape-vote-response',
-    ok: ok,
-    submissionId: submissionId
+    submissionId: submissionId,
+    status: status
   });
 
+  return ContentService
+    .createTextOutput(callback + '(' + payload + ');')
+    .setMimeType(ContentService.MimeType.JAVASCRIPT);
+}
+
+function responsePage(ok, submissionId, heading, message) {
   return HtmlService.createHtmlOutput(`
     <!doctype html>
     <html>
@@ -95,12 +131,6 @@ function responsePage(ok, submissionId, heading, message) {
       <body>
         <h2>${escapeHtml(heading)}</h2>
         <p>${escapeHtml(message)}</p>
-        <script>
-          const allowedOrigins = ${JSON.stringify(CLIENT_ORIGINS)};
-          allowedOrigins.forEach(function (origin) {
-            window.top.postMessage(${payload}, origin);
-          });
-        </script>
       </body>
     </html>
   `).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
@@ -115,6 +145,14 @@ function cleanSubmissionId(value) {
   if (!value) return '';
   const id = String(value).trim();
   return /^[a-zA-Z0-9_-]{1,120}$/.test(id) ? id : '';
+}
+
+function cleanCallback(value) {
+  if (!value) return '';
+  const callback = String(value).trim();
+  return /^__agapeVoteReceipt_[a-zA-Z0-9_-]{1,120}$/.test(callback)
+    ? callback
+    : '';
 }
 
 function normalizeVote(value) {
@@ -153,4 +191,4 @@ function escapeHtml(value) {
 }
 ```
 
-The `ALLOWALL` frame mode is required because the public frontend submits into a hidden cross-origin iframe. Apps Script runs the returned page inside its own nested Google iframe, so the response uses `window.top.postMessage` to reach the voting page. It sends the acknowledgement to the approved Vercel and GitHub Pages origins and contains no vote or personal data—only the acknowledgement type, boolean result, and random per-request token. The frontend validates both the Google origin and token before accepting it.
+The POST response is loaded in a hidden frame, but a frame load alone is never treated as success. After `appendRow` and `flush` complete, Apps Script stores a short-lived `SAVED` receipt keyed by the random submission ID. The frontend reads only that non-sensitive receipt through a validated JSONP callback. Caught errors store `ERROR`, and a missing receipt remains `PENDING` until the frontend timeout.

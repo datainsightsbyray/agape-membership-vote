@@ -10,7 +10,7 @@ The site is intentionally limited to collecting a response. It does not verify m
 2. The entire voting interface is shown in the selected language.
 3. The visitor enters their first name, surname, phone number, and selects Yes/No (Ja/Nee).
 4. A native HTML form sends a URL-encoded `POST` request to the Google Apps Script web app in a temporary hidden response frame.
-5. The visitor sees a receipt message only after Apps Script confirms that the row was appended and flushed. A rejection or timeout keeps the entered information visible for review.
+5. After appending and flushing the row, Apps Script creates a short-lived receipt for the submission. The visitor sees the success screen only after the frontend reads a `SAVED` receipt. A rejection or timeout keeps the entered information visible for review.
 
 Visitors can change language before submitting. Information already entered remains in the form when the language changes.
 
@@ -22,7 +22,7 @@ Submissions are sent to:
 https://script.google.com/macros/s/AKfycbwRcY4YDX5VADHBJ3RL4VdDrfU4UY_zEX7Lhi_D2b3c2I4a6RFegDDw7u-Zpqyh_EDASQ/exec
 ```
 
-The request uses `application/x-www-form-urlencoded` data so the Apps Script `doPost` handler can read the values through `e.parameter`. The submission uses native form navigation and requires the Apps Script response page to send a trusted `postMessage` acknowledgement. An iframe load by itself is not treated as success because a Google sign-in or Apps Script error page can also load.
+The request uses `application/x-www-form-urlencoded` data so the Apps Script `doPost` handler can read the values through `e.parameter`. The submission uses native form navigation, while a validated read-only JSONP status request checks the short-lived backend receipt. An iframe load by itself is not treated as success because a Google sign-in or Apps Script error page can also load.
 
 The Apps Script must use the acknowledgement response and public deployment settings documented in [APPS_SCRIPT.md](APPS_SCRIPT.md). Until that deployment is active, the website intentionally refuses to show a success confirmation.
 

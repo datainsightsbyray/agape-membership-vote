@@ -226,11 +226,8 @@ button { cursor: pointer; }
 }
 
 .language-badge {
-  border: 1px solid rgba(var(--blue-rgb), .4);
-  border-radius: 999px;
-  padding: 5px 12px;
+  padding: 5px 0;
   color: var(--blue);
-  background: rgba(var(--sky-rgb), .16);
   font-size: .8rem;
   font-weight: 700;
 }
@@ -247,30 +244,12 @@ button { cursor: pointer; }
 }
 
 .notice {
-  display: flex;
-  gap: 12px;
   margin-bottom: 26px;
-  border: 1px dashed rgba(var(--blue-rgb), .4);
-  border-radius: 10px;
-  padding: 15px 16px;
-  color: rgba(var(--blue-rgb), .86);
-  background: rgba(var(--sky-rgb), .1);
+  color: var(--blue);
   font-size: .93rem;
 }
 
 .notice p { margin: 0; }
-
-.notice-icon {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--white);
-  background: var(--orange);
-  font-size: 12px;
-}
 
 fieldset { margin: 0; border: 0; padding: 0; }
 

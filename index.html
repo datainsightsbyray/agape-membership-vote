@@ -4,8 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="description" content="Agapé membership vote concerning the Seavale property.">
-    <meta name="theme-color" content="#183f3a">
+    <meta name="theme-color" content="#1075bb">
     <title>Agapé Membership Vote</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
     <script src="script.js" defer></script>
   </head>
@@ -13,16 +16,24 @@
     <main class="page-shell">
       <section class="card" aria-labelledby="site-title">
         <header class="brand">
-          <div class="brand-mark" aria-hidden="true">A</div>
-          <div>
-            <p class="brand-name">Agapé</p>
-            <h1 id="site-title">Membership Vote</h1>
+          <svg class="brand-arc" viewBox="0 0 400 74" aria-hidden="true">
+            <path id="arc-path" d="M 28,66 A 270,270 0 0 1 372,66" fill="none"></path>
+            <text class="brand-arc-text"><textPath id="arc-text" href="#arc-path" startOffset="50%" text-anchor="middle">Welcome · Welkom</textPath></text>
+          </svg>
+          <div class="brand-row">
+            <span class="brand-mark" aria-hidden="true"><img src="assets/agape-mark.svg" alt="" width="64" height="64"></span>
+            <div class="brand-copy">
+              <p class="brand-name">agapé</p>
+              <h1 id="site-title">Membership Vote</h1>
+            </div>
           </div>
         </header>
 
+        <div class="stub" aria-hidden="true"></div>
+
         <section id="language-screen" class="screen language-screen" aria-labelledby="language-heading">
           <div class="intro-copy">
-            <p class="eyebrow">Welcome · Welkom</p>
+            <p class="eyebrow">A new day, a new generation</p>
             <h2 id="language-heading">Choose your language<br><span lang="af">Kies jou taal</span></h2>
             <p>Please select your preferred language to continue.<br><span lang="af">Kies asseblief jou voorkeurtaal om voort te gaan.</span></p>
           </div>
@@ -37,60 +48,55 @@
             <span id="language-badge" class="language-badge">English</span>
             <button id="change-language" class="text-button" type="button">Change language</button>
           </div>
-
           <div class="intro-copy">
             <p id="form-eyebrow" class="eyebrow">Official membership response</p>
-            <h2 id="form-heading">Membership Vote</h2>
+            <h2 id="form-heading" tabindex="-1">Membership Vote</h2>
           </div>
-
-          <div class="notice" role="note">
-            <span class="notice-icon" aria-hidden="true">i</span>
-            <p id="membership-notice"></p>
-          </div>
+          <div class="notice" role="note"><span class="notice-icon" aria-hidden="true">★</span><p id="membership-notice"></p></div>
 
           <form id="vote-form" novalidate>
             <fieldset>
               <legend id="vote-question"></legend>
-
               <div class="field-grid">
                 <div class="field">
                   <label id="first-name-label" for="first-name">First Name</label>
                   <input id="first-name" name="firstName" type="text" autocomplete="given-name" maxlength="80" required>
                   <p id="first-name-error" class="field-error" aria-live="polite"></p>
                 </div>
-
                 <div class="field">
                   <label id="surname-label" for="surname">Surname</label>
                   <input id="surname" name="surname" type="text" autocomplete="family-name" maxlength="80" required>
                   <p id="surname-error" class="field-error" aria-live="polite"></p>
                 </div>
               </div>
-
               <div class="field">
                 <label id="phone-label" for="phone">Phone Number</label>
                 <input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="30" required>
                 <p id="phone-error" class="field-error" aria-live="polite"></p>
               </div>
-
               <div class="field">
-                <label id="vote-label" for="vote">Vote</label>
-                <select id="vote" name="vote" required>
-                  <option id="vote-placeholder" value="">Select an option</option>
-                  <option id="vote-yes" value="YES">Yes</option>
-                  <option id="vote-no" value="NO">No</option>
-                </select>
+                <span id="vote-label" class="field-label">Vote</span>
+                <div id="vote-group" class="vote-toggle" role="radiogroup" aria-labelledby="vote-label" aria-required="true">
+                  <label class="vote-option" for="vote-yes">
+                    <input type="radio" id="vote-yes" name="vote" value="YES" required>
+                    <span class="vote-option-mark" aria-hidden="true"></span><span id="vote-yes-text" class="vote-option-text">Yes</span>
+                  </label>
+                  <label class="vote-option" for="vote-no">
+                    <input type="radio" id="vote-no" name="vote" value="NO" required>
+                    <span class="vote-option-mark" aria-hidden="true"></span><span id="vote-no-text" class="vote-option-text">No</span>
+                  </label>
+                </div>
                 <p id="vote-error" class="field-error" aria-live="polite"></p>
               </div>
             </fieldset>
-
-            <div id="form-status" class="form-status" role="alert" aria-live="assertive" hidden></div>
+            <div id="form-status" class="form-status" role="alert" aria-live="assertive" tabindex="-1" hidden></div>
             <button id="submit-button" class="button button-primary submit-button" type="submit">Submit response</button>
             <p id="privacy-note" class="privacy-note">Your response will be securely sent for later membership verification.</p>
           </form>
         </section>
 
         <section id="success-screen" class="screen success-screen" aria-labelledby="success-heading" hidden>
-          <div class="success-icon" aria-hidden="true">✓</div>
+          <div class="success-seal" aria-hidden="true"><svg viewBox="0 0 64 64" width="40" height="40"><path d="M14 33 L26 45 L50 19" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"></path></svg></div>
           <p id="success-eyebrow" class="eyebrow">Response received</p>
           <h2 id="success-heading">Thank you</h2>
           <p id="success-message"></p>

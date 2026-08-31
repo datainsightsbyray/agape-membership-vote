@@ -11,6 +11,7 @@ class TestElement {
     this.textContent = "";
     this.hidden = false;
     this.disabled = false;
+    this.checked = false;
     this.attributes = new Map();
     this.listeners = new Map();
     this.focused = false;
@@ -82,13 +83,15 @@ class TestElement {
 function createApp(transportBehavior = () => {}, receiptBehavior = () => {}) {
   const ids = [
     "language-screen", "vote-screen", "success-screen", "vote-form", "submit-button",
-    "form-status", "change-language", "first-name", "surname", "phone", "vote",
+    "form-status", "change-language", "first-name", "surname", "phone", "vote-group",
     "language-badge", "form-eyebrow", "form-heading", "membership-notice", "vote-question",
-    "first-name-label", "surname-label", "phone-label", "vote-label", "vote-placeholder",
-    "vote-yes", "vote-no", "privacy-note", "success-eyebrow", "success-heading",
+    "first-name-label", "surname-label", "phone-label", "vote-label",
+    "vote-yes", "vote-no", "vote-yes-text", "vote-no-text", "privacy-note", "success-eyebrow", "success-heading",
     "success-message", "first-name-error", "surname-error", "phone-error", "vote-error"
   ];
   const elements = Object.fromEntries(ids.map((id) => [id, new TestElement(id)]));
+  elements["vote-yes"].value = "YES";
+  elements["vote-no"].value = "NO";
   const englishButton = new TestElement("english-button", { dataset: { language: "en" } });
   const afrikaansButton = new TestElement("afrikaans-button", { dataset: { language: "af" } });
   const body = new TestElement("body", { tagName: "BODY" });
@@ -204,19 +207,19 @@ async function run() {
 
   await app.englishButton.emit("click");
   assert.equal(app.elements["vote-screen"].hidden, false, "English form is shown");
-  assert.equal(app.elements["vote-yes"].textContent, "Yes", "English labels are applied");
+  assert.equal(app.elements["vote-yes-text"].textContent, "Yes", "English labels are applied");
 
   await app.elements["vote-form"].emit("submit");
   assert.equal(calls.length, 0, "Missing fields block submission");
   assert.equal(app.elements["first-name"].getAttribute("aria-invalid"), "", "Missing first name is marked invalid");
   assert.equal(app.elements["surname"].getAttribute("aria-invalid"), "", "Missing surname is marked invalid");
   assert.equal(app.elements.phone.getAttribute("aria-invalid"), "", "Missing phone is marked invalid");
-  assert.equal(app.elements.vote.getAttribute("aria-invalid"), "", "Placeholder vote is marked invalid");
+  assert.equal(app.elements["vote-group"].getAttribute("aria-invalid"), "", "Missing vote is marked invalid");
 
   app.elements["first-name"].value = "  Ada  ";
   app.elements.surname.value = "  Smith ";
   app.elements.phone.value = "  082 555 0123 ";
-  app.elements.vote.value = "YES";
+  app.elements["vote-yes"].checked = true;
   const firstSubmit = app.elements["vote-form"].emit("submit");
   const secondSubmit = app.elements["vote-form"].emit("submit");
   await Promise.resolve();
@@ -265,9 +268,9 @@ async function run() {
   await afApp.elements["change-language"].emit("click");
   await afApp.afrikaansButton.emit("click");
   assert.equal(afApp.elements["first-name"].value, "Piet", "Language switch retains entered data");
-  assert.equal(afApp.elements["vote-yes"].textContent, "Ja", "Afrikaans Yes label is applied");
-  assert.equal(afApp.elements["vote-no"].textContent, "Nee", "Afrikaans No label is applied");
-  afApp.elements.vote.value = "NO";
+  assert.equal(afApp.elements["vote-yes-text"].textContent, "Ja", "Afrikaans Yes label is applied");
+  assert.equal(afApp.elements["vote-no-text"].textContent, "Nee", "Afrikaans No label is applied");
+  afApp.elements["vote-no"].checked = true;
   await afApp.elements["vote-form"].emit("submit");
   assert.equal(calls[0].fields.language, "AFRIKAANS", "Afrikaans is standardized");
   assert.equal(calls[0].fields.vote, "NO", "Nee is standardized to NO");
@@ -283,7 +286,7 @@ async function run() {
   failureApp.elements["first-name"].value = "Sara";
   failureApp.elements.surname.value = "Visser";
   failureApp.elements.phone.value = "0600000000";
-  failureApp.elements.vote.value = "YES";
+  failureApp.elements["vote-yes"].checked = true;
   await failureApp.elements["vote-form"].emit("submit");
   assert.equal(failureApp.elements["form-status"].hidden, false, "Failure message is shown");
   assert.equal(failureApp.elements["first-name"].value, "Sara", "Failed submission retains entered data");

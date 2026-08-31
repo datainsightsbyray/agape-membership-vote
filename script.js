@@ -77,9 +77,13 @@ const changeLanguageButton = document.querySelector("#change-language");
 const fields = {
   firstName: document.querySelector("#first-name"),
   surname: document.querySelector("#surname"),
-  phone: document.querySelector("#phone"),
-  vote: document.querySelector("#vote")
+  phone: document.querySelector("#phone")
 };
+const voteGroup = document.querySelector("#vote-group");
+const voteInputs = [
+  document.querySelector("#vote-yes"),
+  document.querySelector("#vote-no")
+];
 
 let currentLanguage = null;
 let isSubmitting = false;
@@ -104,9 +108,8 @@ function applyLanguage(language) {
   setText("#surname-label", copy.surname);
   setText("#phone-label", copy.phone);
   setText("#vote-label", copy.vote);
-  setText("#vote-placeholder", copy.placeholder);
-  setText("#vote-yes", copy.yes);
-  setText("#vote-no", copy.no);
+  setText("#vote-yes-text", copy.yes);
+  setText("#vote-no-text", copy.no);
   setText("#submit-button", copy.submit);
   setText("#privacy-note", copy.privacy);
   setText("#success-eyebrow", copy.successEyebrow);
@@ -138,6 +141,8 @@ function clearErrors() {
     field.removeAttribute("aria-invalid");
     document.querySelector(`#${toKebabCase(name)}-error`).textContent = "";
   });
+  voteGroup.removeAttribute("aria-invalid");
+  document.querySelector("#vote-error").textContent = "";
 }
 
 function toKebabCase(value) {
@@ -151,24 +156,32 @@ function validateForm() {
   Object.entries(fields).forEach(([name, field]) => {
     const value = field.value.trim();
     const errorElement = document.querySelector(`#${toKebabCase(name)}-error`);
-    const message = value ? "" : name === "vote" ? copy.voteRequired : copy.required;
+    const message = value ? "" : copy.required;
 
     field.toggleAttribute("aria-invalid", Boolean(message));
     errorElement.textContent = message;
     if (message && !firstInvalidField) firstInvalidField = field;
   });
 
+  const selectedVote = voteInputs.find((input) => input.checked);
+  voteGroup.toggleAttribute("aria-invalid", !selectedVote);
+  document.querySelector("#vote-error").textContent = selectedVote
+    ? ""
+    : copy.voteRequired;
+  if (!selectedVote && !firstInvalidField) firstInvalidField = voteInputs[0];
+
   firstInvalidField?.focus();
   return !firstInvalidField;
 }
 
 function normalizedPayload() {
+  const selectedVote = voteInputs.find((input) => input.checked);
   return new URLSearchParams({
     firstName: fields.firstName.value.trim(),
     surname: fields.surname.value.trim(),
     phone: fields.phone.value.trim(),
     language: currentLanguage === "af" ? "AFRIKAANS" : "ENGLISH",
-    vote: fields.vote.value === "YES" ? "YES" : "NO"
+    vote: selectedVote.value
   });
 }
 
@@ -366,5 +379,12 @@ Object.entries(fields).forEach(([name, field]) => {
   field.addEventListener("input", () => {
     field.removeAttribute("aria-invalid");
     document.querySelector(`#${toKebabCase(name)}-error`).textContent = "";
+  });
+});
+
+voteInputs.forEach((input) => {
+  input.addEventListener("change", () => {
+    voteGroup.removeAttribute("aria-invalid");
+    document.querySelector("#vote-error").textContent = "";
   });
 });

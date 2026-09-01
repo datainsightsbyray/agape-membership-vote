@@ -7,7 +7,6 @@
   --white: #fff;
   --orange: #f36525;
   --orange-rgb: 243, 101, 37;
-  --yellow: #ffcd46;
 }
 
 * { box-sizing: border-box; }
@@ -63,7 +62,7 @@ button { cursor: pointer; }
 }
 
 .brand-arc-text {
-  fill: var(--yellow);
+  fill: var(--white);
   font-family: "Fredoka", "Work Sans", sans-serif;
   font-size: 12px;
   font-weight: 600;
@@ -99,7 +98,7 @@ button { cursor: pointer; }
 .brand-name, .brand h1 { margin: 0; }
 
 .brand-name {
-  color: var(--yellow);
+  color: var(--white);
   font-family: "Fredoka", "Work Sans", sans-serif;
   font-size: 1.7rem;
   font-weight: 700;
@@ -169,7 +168,7 @@ button { cursor: pointer; }
 
 .eyebrow {
   margin: 0;
-  color: var(--orange);
+  color: var(--blue);
   font-family: "Fredoka", "Work Sans", sans-serif;
   font-size: .8rem;
   font-weight: 600;
@@ -213,7 +212,7 @@ button { cursor: pointer; }
 
 .button:focus-visible, .text-button:focus-visible, input:focus-visible,
 .vote-option input:focus-visible + .vote-option-mark {
-  outline: 3px solid var(--yellow);
+  outline: 3px solid var(--white);
   outline-offset: 3px;
 }
 
@@ -363,7 +362,7 @@ input[aria-invalid="true"] {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--yellow);
+  background: var(--white);
   content: "";
   transform: scale(0);
   transition: transform 110ms ease;
@@ -416,7 +415,7 @@ input[aria-invalid="true"] {
   border-radius: 50%;
   color: var(--white);
   background: var(--blue);
-  box-shadow: 4px 4px 0 var(--yellow);
+  box-shadow: 4px 4px 0 var(--white);
 }
 
 .success-screen > p:last-child {
